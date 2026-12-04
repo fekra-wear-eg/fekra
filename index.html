@@ -250,7 +250,8 @@ span[data-fx="glow"]{text-shadow:0 0 14px currentColor}
 
             <!-- Right Nav & Bag Trigger -->
             <div class="flex items-center space-x-5 md:space-x-6">
-                                                <div id="lang-toggle" data-noedit dir="ltr" class="inline-flex items-center border border-alabaster/20 rounded-sm overflow-hidden text-[11px] tracking-widest">
+                                                <div id="country-toggle" data-noedit dir="ltr" style="display:none" class="items-center border border-alabaster/20 rounded-sm overflow-hidden text-[11px] tracking-widest"><button type="button" data-country="eg" class="px-2.5 py-1.5 bg-champagne text-obsidian font-medium">EG</button><button type="button" data-country="us" class="px-2.5 py-1.5 text-alabaster/70 hover:text-champagne">US</button></div>
+                <div id="lang-toggle" data-noedit dir="ltr" class="inline-flex items-center border border-alabaster/20 rounded-sm overflow-hidden text-[11px] tracking-widest">
                     <button type="button" data-lang="en" class="px-2.5 py-1.5 bg-champagne text-obsidian font-medium">EN</button>
                     <button type="button" data-lang="ar" class="px-2.5 py-1.5 text-alabaster/70 hover:text-champagne">AR</button>
                 </div>
@@ -261,6 +262,14 @@ span[data-fx="glow"]{text-shadow:0 0 14px currentColor}
             </div>
         </div>
     </header>
+
+    <div id="country-banner" data-noedit style="display:none" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[92%] max-w-xl flex-col sm:flex-row items-center gap-3 sm:gap-5 px-5 py-4 rounded-sm bg-charcoal border border-champagne/40 shadow-2xl">
+        <p id="country-banner-text" class="text-sm text-alabaster/90 flex-1 text-center sm:text-left"></p>
+        <div class="flex gap-2 shrink-0">
+            <button type="button" id="country-go-us" class="px-4 py-2 rounded-sm bg-champagne text-obsidian text-[11px] uppercase tracking-widest font-medium"></button>
+            <button type="button" id="country-stay" class="px-4 py-2 rounded-sm border border-alabaster/25 text-alabaster text-[11px] uppercase tracking-widest"></button>
+        </div>
+    </div>
 
     <!-- Mobile Navigation Overlay -->
     <div id="mobile-menu" class="fixed inset-0 z-50 bg-obsidian/98 backdrop-blur-xl hidden flex-col justify-between p-8 transition-opacity duration-300">
@@ -1300,6 +1309,34 @@ span[data-fx="glow"]{text-shadow:0 0 14px currentColor}
                 if (v !== n.nodeValue) n.nodeValue = v;
             });
         }
+        const COUNTRY_TXT = {
+            en: { text: 'Shopping from the United States? Visit our US store.', go: 'Go to US store', stay: 'Stay here' },
+            ar: { text: 'تتسوق من الولايات المتحدة؟ زور متجرنا الأمريكي.', go: 'المتجر الأمريكي', stay: 'ابقَ هنا' }
+        };
+        function setupCountryPicker() {
+            const box = document.getElementById('country-toggle'), banner = document.getElementById('country-banner');
+            if (!box || !banner) return;
+            const on = !!FEKRA_CONFIG.COUNTRY_PICKER && /^https?:\/\//i.test(FEKRA_CONFIG.US_STORE_URL || '');
+            box.style.display = on ? 'inline-flex' : 'none';
+            banner.style.display = 'none';
+            if (!on) return;
+            let saved = null; try { saved = localStorage.getItem('fekra-country'); } catch (e) {}
+            const remember = (c) => { try { localStorage.setItem('fekra-country', c); } catch (e) {} };
+            const fill = () => {
+                const t = COUNTRY_TXT[document.documentElement.lang === 'ar' ? 'ar' : 'en'];
+                document.getElementById('country-banner-text').textContent = t.text;
+                document.getElementById('country-go-us').textContent = t.go;
+                document.getElementById('country-stay').textContent = t.stay;
+            };
+            fill();
+            const goUs = () => { remember('us'); window.location.href = FEKRA_CONFIG.US_STORE_URL; };
+            box.onclick = (e) => { const b = e.target.closest('[data-country]'); if (b && b.dataset.country === 'us') goUs(); };
+            document.getElementById('country-go-us').onclick = goUs;
+            document.getElementById('country-stay').onclick = () => { remember('eg'); banner.style.display = 'none'; };
+            const lt = document.getElementById('lang-toggle');
+            if (lt && !lt.dataset.cpBound) { lt.dataset.cpBound = '1'; lt.addEventListener('click', () => setTimeout(fill, 60)); }
+            if (!saved) banner.style.display = 'flex';
+        }
         function applyOriginPhoto() {
             const f = document.getElementById('origin-photo'); if (!f) return;
             if (FEKRA_CONFIG.ORIGIN_IMAGE) { f.querySelector('img').src = FEKRA_CONFIG.ORIGIN_IMAGE; f.classList.remove('hidden'); }
@@ -1401,6 +1438,7 @@ span[data-fx="glow"]{text-shadow:0 0 14px currentColor}
         ];
         let garments = DEFAULT_GARMENTS.slice();
         let activeChart = null;
+        let sizeCharts = null;   // charts from admin > Size charts (null = not saved yet)
         const garmentById = (id) => garments.find(g => g.id === id) || garments[0] || DEFAULT_GARMENTS[0];
         const gName = (g) => (siteLang === 'ar' && g.nameAr) ? g.nameAr : g.name;
         // A studio colour is offered on a garment if it was ticked for it (older colours only know tee / hoodie)
@@ -1669,7 +1707,15 @@ span[data-fx="glow"]{text-shadow:0 0 14px currentColor}
                 if (m.type === 'lang') applyLang(m.lang);
                 else if (m.type === 'getHtml' && current && current.__chart) {
                     const d = current.__chart, text = current.textContent.trim(), g = garments.find(x => x.id === d.gid);
-                    if (g) {
+                    const sc = sizeCharts && sizeCharts.find(x => x.id === d.gid);
+                    if (sc) {
+                        const ar = siteLang === 'ar';
+                        sc.rows = (sc.rows || []).map(r => Array.isArray(r) ? r : ((r && r.c) || []));
+                        if (d.kind === 'cell') (sc.rows[d.r] = sc.rows[d.r] || [])[d.c] = text;
+                        else if (d.kind === 'head') sc.cols[d.c][ar ? 'ar' : 'en'] = text;
+                        else if (d.kind === 'tab') sc[ar ? 'nameAr' : 'name'] = text;
+                        else sc[ar ? 'subtitleAr' : 'subtitle'] = text;
+                    } else if (g) {
                         g.chart = JSON.parse(JSON.stringify(g.chart));
                         if (d.kind === 'cell') (g.chart.rows[d.r] = g.chart.rows[d.r] || [])[d.c] = text;
                         else if (d.kind === 'head') g.chart.cols[d.c][siteLang === 'ar' ? 'ar' : 'en'] = text;
@@ -1689,7 +1735,7 @@ span[data-fx="glow"]{text-shadow:0 0 14px currentColor}
             if (!fekraDb) { grid.innerHTML = '<p class="text-stone text-sm col-span-full">The catalog is not connected yet.</p>'; return; }
             grid.innerHTML = '<p class="text-stone text-sm col-span-full">Loading the archive…</p>';
             try {
-                const [cs, ps, ss, cls, cds, gds, sos, thm] = await Promise.all([
+                const [cs, ps, ss, cls, cds, gds, sos, thm, scd] = await Promise.all([
                     fekraDb.collection('chapters').get(),
                     fekraDb.collection('products').get(),
                     fekraDb.collection('settings').doc('store').get(),
@@ -1697,7 +1743,8 @@ span[data-fx="glow"]{text-shadow:0 0 14px currentColor}
                     fekraDb.collection('content').doc('site').get().catch(() => null),
                     fekraDb.collection('garments').get().catch(() => ({ docs: [] })),
                     fekraDb.collection('studio').doc('options').get().catch(() => null),
-                    fekraDb.collection('content').doc('theme').get().catch(() => null)
+                    fekraDb.collection('content').doc('theme').get().catch(() => null),
+                    fekraDb.collection('studio').doc('sizecharts').get().catch(() => null)
                 ]);
                 if (thm && !window.__themeLive) {
                     const td = thm.exists ? thm.data() : {};
@@ -1705,6 +1752,9 @@ span[data-fx="glow"]{text-shadow:0 0 14px currentColor}
                     try { thm.exists ? localStorage.setItem('fekra-theme', JSON.stringify(td)) : localStorage.removeItem('fekra-theme'); } catch (e) {}
                 }
                 const s = ss.exists ? ss.data() : {};
+                sizeCharts = (scd && scd.exists && Array.isArray(scd.data().charts)) ? scd.data().charts : null;
+                FEKRA_CONFIG.COUNTRY_PICKER = !!s.countryPicker; FEKRA_CONFIG.US_STORE_URL = String(s.usStoreUrl || '');
+                setupCountryPicker();
                 const oldWa = FEKRA_CONFIG.WHATSAPP_DISPLAY, oldIg = FEKRA_CONFIG.INSTAGRAM;
                 if (s.whatsapp) FEKRA_CONFIG.STORE_WHATSAPP = String(s.whatsapp).replace(/\D/g, '');
                 if (s.whatsappDisplay) FEKRA_CONFIG.WHATSAPP_DISPLAY = s.whatsappDisplay;
@@ -3547,10 +3597,17 @@ async function saveOrderToDb(order) {
         });
 
         // 11. Size Chart Renderer: tabs, headings and rows all come from the garments you edit in the admin
+        function chartList() {
+            const norm = (rows) => (rows || []).map(r => Array.isArray(r) ? r : ((r && r.c) || []));
+            if (sizeCharts) return sizeCharts.map(c => ({ id: c.id, tab: c.name || c.id, tabAr: c.nameAr || c.name || c.id, subtitle: c.subtitle || '', subtitleAr: c.subtitleAr || '', cols: c.cols || [], rows: norm(c.rows) }));
+            let src = garments.filter(g => g.chart && g.chart.rows);
+            if (!src.length) src = DEFAULT_GARMENTS;
+            return src.map(g => ({ id: g.id, tab: g.chartTab || g.name, tabAr: g.chartTabAr || g.chartTab || g.name, subtitle: g.subtitle || '', subtitleAr: g.subtitleAr || '', cols: g.chart.cols || [], rows: norm(g.chart.rows) }));
+        }
         function renderSizeChartTabs() {
             const box = document.getElementById('size-chart-tabs');
             if (!box) return;
-            const list = garments.filter(g => g.chart && g.chart.rows);
+            const list = chartList().map(c => ({ id: c.id, chartTab: c.tab, chartTabAr: c.tabAr, name: c.tab }));
             if (!list.some(g => g.id === activeChart)) activeChart = list[0] ? list[0].id : null;
             box.innerHTML = list.map(g => {
                 const on = g.id === activeChart, label = siteLang === 'ar' ? (g.chartTabAr || g.chartTab || g.name) : (g.chartTab || g.name);
@@ -3560,7 +3617,8 @@ async function saveOrderToDb(order) {
         }
         function renderSizeChart(chartKey) {
             if (chartKey) activeChart = chartKey;
-            const g = garments.find(x => x.id === activeChart && x.chart);
+            const all = chartList(); if (!all.some(x => x.id === activeChart)) activeChart = all[0] ? all[0].id : null;
+            const cl = all.find(x => x.id === activeChart), g = cl && { chart: { cols: cl.cols, rows: cl.rows }, subtitle: cl.subtitle, subtitleAr: cl.subtitleAr };
             const section = document.getElementById('size-chart');
             if (section) section.style.display = g ? '' : 'none';
             if (!g) return;

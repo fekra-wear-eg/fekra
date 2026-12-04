@@ -65,7 +65,7 @@ const slug=s=>s.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g
 const wa=n=>{let d=String(n||'').replace(/\D/g,'');return d.startsWith('00')?d.slice(2):d.startsWith('0')?'20'+d.slice(1):d};
 const PERMS={products:'Edit products',chapters:'Edit chapters',colors:'Edit studio colors',garments:'Edit Bespoke Studio (3D models, size charts, fonts, options)',content:'Edit website text & design (colors, fonts)',orders_view:'See orders',orders_edit:'Update orders',orders_delete:'Delete orders'};
 const STAT=['new','confirmed','printing','shipped','delivered','cancelled'];
-let me,tab,th={},so=null,lastSig='',chs=[],cols=[],grs=[],prs=[],ors=[],stf=[],cfg={},unsub=[],of='all',oq='';
+let me,tab,th={},so=null,lastSig='',chs=[],cols=[],grs=[],prs=[],ors=[],stf=[],cfg={},unsub=[],of='all',oq='',scs=null;
 const can=p=>me&&(me.role==='owner'||(me.perms||[]).includes(p));
 const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,2800)};
 const fail=e=>{console.error(e);toast(e.code==='permission-denied'?'You do not have permission for that.':'Error: '+e.message)};
@@ -85,6 +85,7 @@ function start(){$('#login').hidden=true;$('#app').hidden=false;$('#who').textCo
  const sub=(q,fn)=>unsub.push(q.onSnapshot(fn,fail)),L=s=>s.docs.map(d=>({id:d.id,...d.data()}));
  sub(db.collection('chapters'),s=>{chs=L(s).sort((a,b)=>(a.order||0)-(b.order||0));draw('chapters','products')});
  sub(db.collection('colors'),s=>{cols=L(s).sort((a,b)=>(a.order||0)-(b.order||0));draw('colors')});
+ if(can('garments'))unsub.push(db.collection('studio').doc('sizecharts').onSnapshot(d=>{scs=d.exists?(d.data().charts||[]).map(c=>({...c,rows:rowsIn(c.rows)})):null;draw('sizecharts')},fail));
  if(can('garments'))sub(db.collection('garments'),s=>{grs=L(s).map(gIn).sort((a,b)=>(a.order||0)-(b.order||0));drawStudio();draw('colors')});
  if(can('content'))unsub.push(db.collection('content').doc('theme').onSnapshot(d=>{th=d.exists?d.data():{};if(tab==='design'&&!$('#dpanel'))render()},fail));
  if(can('content')){dStart();unsub.push(db.collection('content').doc('designs').onSnapshot(dCloud,e=>{dErr=e;dStatus();fail(e)}))}
@@ -96,7 +97,7 @@ function start(){$('#login').hidden=true;$('#app').hidden=false;$('#who').textCo
  if(can('orders_delete'))sweep().then(n=>n&&toast(n+' orders older than 30 days were cleaned up')).catch(()=>{});
  if(me.role==='owner')db.collection('meta').doc('status').set({done:true},{merge:true}).catch(()=>{});
  const t=[];if(can('orders_view')||can('orders_edit'))t.push(['orders','Orders']);if(can('products'))t.push(['products','Products']);
- if(can('chapters'))t.push(['chapters','Chapters']);if(can('colors'))t.push(['colors','Studio colors']);if(can('garments'))t.push(['studio','Bespoke Studio']);if(can('content'))t.push(['site','Website text'],['design','Design']);if(me.role==='owner')t.push(['staff','Team'],['settings','Settings']);
+ if(can('chapters'))t.push(['chapters','Chapters']);if(can('colors'))t.push(['colors','Studio colors']);if(can('garments'))t.push(['studio','Bespoke Studio'],['sizecharts','Size charts']);if(can('content'))t.push(['site','Website text'],['design','Design']);if(me.role==='owner')t.push(['staff','Team'],['settings','Settings']);
  $('#tabs').innerHTML=t.map(x=>`<button data-a="tab" data-id="${x[0]}">${x[1]}</button>`).join('');
  t.length?go(t[0][0]):$('#main').innerHTML='<p class="mu">Your account has no permissions yet. Ask an owner.</p>'}
 const go=t=>{tab=t;$('#main').style.maxWidth=(t==='studio'||t==='design')?'1700px':'';document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.id===t));render()};
@@ -148,7 +149,7 @@ const gList=()=>grs.length?grs:DEF_GARMENTS;
 const colorOk=(c,id)=>Array.isArray(c.studioGarments)?c.studioGarments.includes(id):(id==='hoodie'?c.studioHoodie!==false:id==='tee'?c.studioTee!==false:false);
 views.garments=()=>`<div class="bar"><h2>Garments &amp; size charts <small>${grs.length}</small></h2><button class="btn" data-a="gedit">+ Add garment</button></div>
  <p class="mu">Each garment has its own 3D model (.glb), studio price and size chart. Add a garment to get a new button in the 3D studio and a new tab in the size chart; delete one to remove it from both.</p>`+
- (grs.length?grs.map(g=>`<div class="card"><div class="row"><b>${esc(g.name)}</b><span class="mu">EGP ${g.price||0} · ${g.builtin?'built-in 3D model':g.url?'3D model from link':'uploaded 3D model'} · ${((g.chart||{}).rows||[]).length?(g.chart.rows.length+' sizes'):'no size chart of its own'}</span>${g.visible===false?'<span class="tag cancelled">hidden</span>':''}<span class="mu">order ${g.order||0}</span><button class="btn g s" data-a="gedit" data-id="${esc(g.id)}">Edit</button><button class="btn r s" data-a="gdel" data-id="${esc(g.id)}">Delete</button></div></div>`).join('')
+ (grs.length?grs.map(g=>`<div class="card"><div class="row"><b>${esc(g.name)}</b><span class="mu">EGP ${g.price||0} · ${g.builtin?'built-in 3D model':g.url?'3D model from link':'uploaded 3D model'}</span>${g.visible===false?'<span class="tag cancelled">hidden</span>':''}<span class="mu">order ${g.order||0}</span><button class="btn g s" data-a="gedit" data-id="${esc(g.id)}">Edit</button><button class="btn r s" data-a="gdel" data-id="${esc(g.id)}">Delete</button></div></div>`).join('')
  :`<div class="card"><p style="margin-top:0">Nothing saved yet. The website is currently showing the built-in <b>Boxy Tee</b> and <b>Boxy Hoodie</b>.</p><button class="btn" data-a="gseed">Import them so I can edit them</button></div>`);
 const DEF_FONTS=[{"key": "cormorant", "label": "Editorial Serif", "family": "Cormorant Garamond", "fb": "serif", "weight": 500, "size": 44, "italic": true}, {"key": "playfair", "label": "Display Serif", "family": "Playfair Display", "fb": "serif", "weight": 600, "size": 38, "italic": false}, {"key": "jakarta", "label": "Modern Minimal Sans", "family": "Plus Jakarta Sans", "fb": "sans-serif", "weight": 500, "size": 32, "italic": false}, {"key": "amiri", "label": "Classical Arabic", "family": "Amiri", "fb": "serif", "weight": 700, "size": 48, "italic": false}, {"key": "cairo", "label": "Geometric Arabic", "family": "Cairo", "fb": "sans-serif", "weight": 700, "size": 38, "italic": false}, {"key": "kufi", "label": "Geometric Kufi", "family": "Reem Kufi", "fb": "sans-serif", "weight": 600, "size": 40, "italic": false}, {"key": "tajawal", "label": "Clean Contemporary Arabic", "family": "Tajawal", "fb": "sans-serif", "weight": 700, "size": 38, "italic": false}, {"key": "bebas", "label": "Bold Condensed", "family": "Bebas Neue", "fb": "sans-serif", "weight": 400, "size": 54, "italic": false}, {"key": "anton", "label": "Poster Bold", "family": "Anton", "fb": "sans-serif", "weight": 400, "size": 44, "italic": false}, {"key": "oswald", "label": "Street Sans", "family": "Oswald", "fb": "sans-serif", "weight": 600, "size": 42, "italic": false}, {"key": "marker", "label": "Hand Marker", "family": "Permanent Marker", "fb": "cursive", "weight": 400, "size": 40, "italic": false}, {"key": "pacifico", "label": "Retro Script", "family": "Pacifico", "fb": "cursive", "weight": 400, "size": 40, "italic": false}, {"key": "typewriter", "label": "Typewriter", "family": "Special Elite", "fb": "serif", "weight": 400, "size": 34, "italic": false}, {"key": "lalezar", "label": "Bold Arabic Display", "family": "Lalezar", "fb": "sans-serif", "weight": 400, "size": 50, "italic": false}, {"key": "aref", "label": "Arabic Ruqaa", "family": "Aref Ruqaa", "fb": "serif", "weight": 700, "size": 48, "italic": false}, {"key": "messiri", "label": "Arabic Stylish", "family": "El Messiri", "fb": "sans-serif", "weight": 700, "size": 42, "italic": false}, {"key": "rakkas", "label": "Arabic Rounded Display", "family": "Rakkas", "fb": "cursive", "weight": 400, "size": 44, "italic": false}, {"key": "changa", "label": "Arabic Sporty", "family": "Changa", "fb": "sans-serif", "weight": 700, "size": 40, "italic": false}, {"key": "marhey", "label": "Arabic Playful", "family": "Marhey", "fb": "cursive", "weight": 700, "size": 40, "italic": false}, {"key": "almarai", "label": "Arabic Clean Bold", "family": "Almarai", "fb": "sans-serif", "weight": 800, "size": 38, "italic": false}, {"key": "katibeh", "label": "Arabic Calligraphy", "family": "Katibeh", "fb": "serif", "weight": 400, "size": 54, "italic": false}];
 const DEF_SIZES=['XS','S','M','L','XL','XXL'];
@@ -261,7 +262,10 @@ function dChanged(){dSend();const v=dCollect(),p=dById(dcur);
  if(p)dPut({...p,...v});else if(dHas(v)){dAdd(dNextName(),v);const h=$('#deditor b');if(h)h.textContent=dById(dcur).name}}
 let dT;const dSend=()=>{clearTimeout(dT);dT=setTimeout(()=>{const f=$('#dfr');try{f&&f.contentWindow.postMessage({src:'fekra-admin',type:'theme',theme:dCollect()},location.origin)}catch(x){}},120)};
 async function saveChartEdit(m){if(!can('garments'))return toast('You do not have permission to edit the size chart.');
- try{if(!grs.length)await seedG();const base=grs.find(x=>x.id===m.gid)||DEF_GARMENTS.find(x=>x.id===m.gid);if(!base)throw Error('Garment not found');
+ try{if(scs&&scs.some(x=>x.id===m.gid)){const list=scBase(),c=list.find(x=>x.id===m.gid),ar=m.lang==='ar';
+   if(m.kind==='cell'){(c.rows[m.r]=c.rows[m.r]||[])[m.c]=m.text}else if(m.kind==='head'){c.cols[m.c][ar?'ar':'en']=m.text}else if(m.kind==='tab'){c[ar?'nameAr':'name']=m.text}else{c[ar?'subtitleAr':'subtitle']=m.text}
+   await scSave(list);const sv0=$('#ssave');if(sv0)sv0.disabled=true;return toast('Changes saved')}
+  if(!grs.length)await seedG();const base=grs.find(x=>x.id===m.gid)||DEF_GARMENTS.find(x=>x.id===m.gid);if(!base)throw Error('Garment not found');
   const g=JSON.parse(JSON.stringify(base)),ch=g.chart,d={};
   if(m.kind==='cell'){(ch.rows[m.r]=ch.rows[m.r]||[])[m.c]=m.text}
   else if(m.kind==='head'){ch.cols[m.c][m.lang==='ar'?'ar':'en']=m.text}
@@ -276,8 +280,33 @@ views.staff=()=>`<div class="bar"><h2>Team</h2><button class="btn" data-a="snew"
  `<div class="act"><button class="btn g s" data-a="elogin" data-id="${u.id}">Edit username / password</button>${u.role==='owner'?'':`<button class="btn g s" data-a="stoggle" data-id="${u.id}">${u.active===false?'Enable':'Disable'}</button><button class="btn r s" data-a="sdel" data-id="${u.id}">Remove</button>`}</div></div>`).join('');
 views.settings=()=>`<div class="bar"><h2>Store settings</h2></div><form class="card" id="sf"><div class="g2"><label>WhatsApp number (country code, digits only)<input name="whatsapp" value="${esc(cfg.whatsapp)}" placeholder="201094390395"></label><label>WhatsApp shown on site<input name="whatsappDisplay" value="${esc(cfg.whatsappDisplay)}" placeholder="+20 109 439 0395"></label>
  <label>Instagram handle<input name="instagram" value="${esc(cfg.instagram)}" placeholder="fekra.wear"></label><label>Shipping fee (EGP)<input name="shippingFee" type="number" min="0" value="${esc(cfg.shippingFee)}"></label>
+ <label class="ck" style="margin-top:30px"><input type="checkbox" name="countryPicker" ${cfg.countryPicker?'checked':''}> Show the Egypt / US switch on the website</label><label>US store link (Etsy, Shopify, Pop-Up Store…)<input name="usStoreUrl" value="${esc(cfg.usStoreUrl)}" placeholder="https://"></label>
  <label>Cloudinary cloud name (optional)<input name="cloudName" value="${esc(cfg.cloudName)}"></label><label>Cloudinary upload preset (optional)<input name="uploadPreset" value="${esc(cfg.uploadPreset)}"></label></div>
  <p class="mu">Without Cloudinary, product photos are compressed and stored inside the database. That works fine for a small catalog.</p><button class="btn">Save settings</button></form>`;
+
+// ---------- size charts: their own section (columns + rows), saved in studio/sizecharts ----------
+const DEF_CHARTS=DEF_GARMENTS.map(g=>({id:g.id,name:g.chartTab,nameAr:g.chartTabAr,subtitle:g.subtitle,subtitleAr:g.subtitleAr,cols:g.chart.cols,rows:g.chart.rows}));
+const scBase=()=>(scs||DEF_CHARTS).map(c=>({...c,cols:(c.cols||[]).map(x=>({en:x.en||'',ar:x.ar||''})),rows:rowsIn(c.rows).map(r=>r.slice())}));
+const scSave=list=>db.collection('studio').doc('sizecharts').set({charts:list.map(c=>({id:c.id,name:c.name||'',nameAr:c.nameAr||'',subtitle:c.subtitle||'',subtitleAr:c.subtitleAr||'',cols:c.cols,rows:rowsOut(c.rows)})),updatedAt:FV.serverTimestamp(),updatedBy:me.username});
+views.sizecharts=()=>{const L=scBase();return `<div class="bar"><h2>Size charts <small>${L.length}</small></h2><button class="btn" data-a="scnew">+ Add size chart</button></div>
+ <p class="mu">Each size chart is a tab in the "Garment Size Chart" section of the website. Make as many as you need, each with its own columns and rows.${scs?'':' <b>These are the built-in charts.</b> Edit one and save to store it.'}</p>`+
+ (L.length?L.map(c=>`<div class="card"><div class="row"><b>${esc(c.name||c.id)}</b><span class="mu">${c.rows.length} sizes · ${c.cols.length} columns</span></div><div class="act"><button class="btn g s" data-a="scedit" data-id="${esc(c.id)}">Edit</button><button class="btn r s" data-a="scdel" data-id="${esc(c.id)}">Delete</button></div></div>`).join(''):'<p class="mu">No size charts yet, so the size chart section is hidden on the website. Add one to show it.</p>')};
+function scform(c){
+ gc={cols:(c.cols||DEF_CHART_COLS).map(x=>({en:x.en||'',ar:x.ar||''})),rows:c.rows?rowsIn(c.rows).map(r=>r.slice()):['XS','S','M','L','XL','XXL'].map(x=>[x,'','','',''])};
+ modal(`<h3>${c.id?'Edit':'New'} size chart</h3><form id="gf">
+ <div class="g2"><label>Name, shown as the tab (English)<input name="name" required value="${esc(c.name)}" placeholder="Boxy Cut T-Shirts"></label><label>Name (Arabic)<input name="nameAr" dir="rtl" value="${esc(c.nameAr)}"></label>
+ <label>Sentence under the title (English)<textarea name="subtitle" style="min-height:60px">${esc(c.subtitle)}</textarea></label><label>Sentence under the title (Arabic)<textarea name="subtitleAr" dir="rtl" style="min-height:60px">${esc(c.subtitleAr)}</textarea></label></div>
+ <p class="mu" style="margin:10px 0 0">Type exactly what customers should read in each cell, for example <i>61 cm</i>. The first column is the size name.</p><div id="gchart"></div>
+ <div class="act" style="margin-top:18px"><button class="btn" id="gsave">Save</button><button type="button" class="btn g" data-a="close">Cancel</button></div></form>`);
+ $('#mb').style.maxWidth='920px';gDraw();
+ $('#gf').onsubmit=async e=>{e.preventDefault();const E=e.target.elements,b=$('#gsave');b.disabled=true;
+  try{gSync();if(!E.name.value.trim())throw Error('Please enter a name for this size chart.');if(gc.cols.some(x=>!x.en))throw Error('Every column needs a title.');
+   const list=scBase(),id=c.id||slug(E.name.value)||('chart-'+Date.now());
+   if(!c.id&&list.some(x=>x.id===id))throw Error('A size chart with this name already exists.');
+   const nc={id,name:E.name.value.trim(),nameAr:E.nameAr.value.trim(),subtitle:E.subtitle.value.trim(),subtitleAr:E.subtitleAr.value.trim(),cols:gc.cols,rows:gc.rows};
+   const i=list.findIndex(x=>x.id===id);i>=0?list[i]=nc:list.push(nc);
+   await scSave(list);closeM();toast('Size chart saved')}
+  catch(x){fail(x);b.disabled=false}}}
 
 // ---------- forms ----------
 const inkFor=h=>{const n=parseInt(String(h).replace('#',''),16)||0;return(.299*(n>>16)+.587*((n>>8)&255)+.114*(n&255))/255>.6?'#141417':'#C5A880'};
@@ -414,7 +443,7 @@ window.addEventListener('message',e=>{const m=e.data;if(e.origin!==location.orig
  else if(m.type==='html')db.collection('content').doc('site').set({texts:{[m.key]:{[m.lang]:m.html,o:m.o}}},{merge:true}).then(()=>{toast('Changes saved');if(sv)sv.disabled=true;tell({type:'saved',key:m.key,lang:m.lang,o:m.o,html:m.html})}).catch(fail)});
 
 // ---------- clicks ----------
-const acts={tab:(id)=>go(id),close:closeM,out:()=>auth.signOut(),
+const acts={tab:(id)=>go(id),close:closeM,scnew:()=>scform({}),scedit:id=>scform(scBase().find(x=>x.id===id)||{}),scdel:id=>{confirm('Delete this size chart? It disappears from the website.')&&scSave(scBase().filter(x=>x.id!==id)).then(()=>toast('Deleted')).catch(fail)},out:()=>auth.signOut(),
  pw:()=>{const p=prompt('New password (min 6 characters)');if(p)auth.currentUser.updatePassword(p).then(()=>toast('Password changed')).catch(e=>alert(e.code==='auth/requires-recent-login'?'For safety, log out, log in again, then retry.':e.message))},
  carch:id=>{const c=chs.find(x=>x.id===id);db.collection('chapters').doc(id).update({archived:!c.archived}).then(()=>toast(c.archived?'Chapter restored':'Chapter archived: hidden from the website')).catch(fail)},
  paddcol:()=>$('#pcols').insertAdjacentHTML('beforeend',colRow({})),pdelcol:(id,t)=>t.closest('.pcr').remove(),
@@ -471,6 +500,7 @@ document.addEventListener('change',e=>{const t=e.target,k=t.dataset.ch;if(!k)ret
  else if(k==='perm')db.collection('users').doc(t.dataset.id).update({perms:t.checked?FV.arrayUnion(t.dataset.k):FV.arrayRemove(t.dataset.k)}).catch(fail)});
 document.addEventListener('change',e=>{const k=e.target.dataset.ws;if(k)tell({type:'wordstyle',prop:k,value:e.target.value})});
 document.addEventListener('submit',async e=>{if(e.target.id!=='sf')return;e.preventDefault();const E=e.target.elements;
- const d={whatsapp:E.whatsapp.value.replace(/\D/g,''),whatsappDisplay:E.whatsappDisplay.value.trim(),instagram:E.instagram.value.replace('@','').trim(),shippingFee:+E.shippingFee.value||0,cloudName:E.cloudName.value.trim(),uploadPreset:E.uploadPreset.value.trim()};
- try{await db.collection('settings').doc('store').set(d,{merge:true});cfg={...cfg,...d};toast('Settings saved')}catch(x){fail(x)}});
+ const d={whatsapp:E.whatsapp.value.replace(/\D/g,''),whatsappDisplay:E.whatsappDisplay.value.trim(),instagram:E.instagram.value.replace('@','').trim(),shippingFee:+E.shippingFee.value||0,cloudName:E.cloudName.value.trim(),uploadPreset:E.uploadPreset.value.trim(),countryPicker:E.countryPicker.checked,usStoreUrl:E.usStoreUrl.value.trim()};
+ if(d.countryPicker&&!/^https?:\/\//i.test(d.usStoreUrl))return toast('Add your US store link (starting with https://) before turning the switch on.');
+  try{await db.collection('settings').doc('store').set(d,{merge:true});cfg={...cfg,...d};toast('Settings saved')}catch(x){fail(x)}});
 </script></body></html>
