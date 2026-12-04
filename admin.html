@@ -85,7 +85,7 @@ function start(){$('#login').hidden=true;$('#app').hidden=false;$('#who').textCo
  const sub=(q,fn)=>unsub.push(q.onSnapshot(fn,fail)),L=s=>s.docs.map(d=>({id:d.id,...d.data()}));
  sub(db.collection('chapters'),s=>{chs=L(s).sort((a,b)=>(a.order||0)-(b.order||0));draw('chapters','products')});
  sub(db.collection('colors'),s=>{cols=L(s).sort((a,b)=>(a.order||0)-(b.order||0));draw('colors')});
- if(can('garments'))sub(db.collection('garments'),s=>{grs=L(s).sort((a,b)=>(a.order||0)-(b.order||0));drawStudio();draw('colors')});
+ if(can('garments'))sub(db.collection('garments'),s=>{grs=L(s).map(gIn).sort((a,b)=>(a.order||0)-(b.order||0));drawStudio();draw('colors')});
  if(can('content'))unsub.push(db.collection('content').doc('theme').onSnapshot(d=>{th=d.exists?d.data():{};if(tab==='design'&&!$('#dpanel'))render()},fail));
  if(can('content')){dStart();unsub.push(db.collection('content').doc('designs').onSnapshot(dCloud,e=>{dErr=e;dStatus();fail(e)}))}
  if(can('garments'))unsub.push(db.collection('studio').doc('options').onSnapshot(d=>{so=d.exists?d.data():null;drawStudio()},fail));
@@ -138,6 +138,12 @@ const DEF_CHART_COLS=[{en:'Size',ar:'المقاس'},{en:'Chest Width (cm)',ar:'�
 const DEF_GARMENTS=[
  {id:'tee',order:1,name:'Boxy Tee',nameAr:'تيشيرت بوكسي',short:'Tee',price:160,builtin:'tee',visible:true,chartTab:'Boxy Cut T-Shirts',chartTabAr:'تيشيرتات بقصّة بوكسي',subtitle:'Cut in a dropped-shoulder boxy silhouette. Take your true size for a relaxed drape.',subtitleAr:'',chart:{cols:DEF_CHART_COLS,rows:[['XS','55 cm','65 cm','52 cm','21 cm'],['S','58 cm','67 cm','54 cm','22 cm'],['M','61 cm','69 cm','57 cm','23 cm'],['L','64 cm','71 cm','60 cm','24 cm'],['XL','67 cm','73 cm','62 cm','25 cm'],['XXL','70 cm','75 cm','64 cm','26 cm']]}},
  {id:'hoodie',order:2,name:'Boxy Hoodie',nameAr:'هودي بوكسي',short:'Hoodie',price:300,builtin:'hoodie',visible:true,chartTab:'Boxy Fit Hoodies',chartTabAr:'هوديز بقصّة بوكسي',subtitle:'Boxy hoodie cut with wide dropped shoulders, a double-lined hood, and a rib hem.',subtitleAr:'',chart:{cols:DEF_CHART_COLS,rows:[['XS','60 cm','63 cm','58 cm','57 cm'],['S','63 cm','65 cm','60 cm','58 cm'],['M','66 cm','67 cm','63 cm','60 cm'],['L','69 cm','69 cm','66 cm','62 cm'],['XL','72 cm','71 cm','68 cm','63 cm'],['XXL','75 cm','73 cm','70 cm','64 cm']]}}];
+
+// Firestore rejects arrays inside arrays, so size-chart rows are stored as {c:[cells]} and turned back into arrays when read.
+const rowsOut=r=>(r||[]).map(x=>Array.isArray(x)?{c:x}:x);
+const rowsIn=r=>(r||[]).map(x=>Array.isArray(x)?x:((x&&x.c)||[]));
+const gOut=g=>g&&g.chart?{...g,chart:{...g.chart,rows:rowsOut(g.chart.rows)}}:g;
+const gIn=g=>g&&g.chart?{...g,chart:{...g.chart,rows:rowsIn(g.chart.rows)}}:g;
 const gList=()=>grs.length?grs:DEF_GARMENTS;
 const colorOk=(c,id)=>Array.isArray(c.studioGarments)?c.studioGarments.includes(id):(id==='hoodie'?c.studioHoodie!==false:id==='tee'?c.studioTee!==false:false);
 views.garments=()=>`<div class="bar"><h2>Garments &amp; size charts <small>${grs.length}</small></h2><button class="btn" data-a="gedit">+ Add garment</button></div>
@@ -181,7 +187,7 @@ function fontform(){modal(`<h3>Add a font</h3><form id="ff"><label>Name shown to
  <div class="act"><button class="btn">Add</button><button type="button" class="btn g" data-a="close">Cancel</button></div></form>`);
  $('#ff').onsubmit=e=>{e.preventDefault();const E=e.target.elements,o=opt(),fam=E.family.value.trim();if(o.fonts.some(f=>f.family.toLowerCase()===fam.toLowerCase()))return alert('That font is already in the list.');
   saveOpt({fonts:[...o.fonts,{key:slug(E.label.value)+'-'+Math.random().toString(36).slice(2,5),label:E.label.value.trim(),family:fam,fb:E.fb.value,weight:+E.weight.value,size:+E.size.value||40,italic:E.italic.checked}]});closeM()}}
-const seedG=async()=>{const b=db.batch();DEF_GARMENTS.forEach(g=>b.set(db.collection('garments').doc(g.id),g));await b.commit()};
+const seedG=async()=>{const b=db.batch();DEF_GARMENTS.forEach(g=>b.set(db.collection('garments').doc(g.id),gOut(g)));await b.commit()};
 async function openChart(id){if(!can('garments'))return toast('You do not have permission to edit size charts.');
  try{if(!grs.length)await seedG();go('studio');setTimeout(()=>{gform(grs.find(g=>g.id===id)||DEF_GARMENTS.find(g=>g.id===id)||grs[0]||DEF_GARMENTS[0]);const c=$('#gchart');c&&c.scrollIntoView()},250)}catch(x){fail(x)}}
 const DCOL=[['champagne','Accent color (gold: buttons, lines, highlights)','#C5A880'],['champagneDark','Accent, darker shade','#9E825B'],['obsidian','Page background','#0A0A0B'],['charcoal','Cards & panels','#131316'],['alabaster','Main text','#F4F1EA'],['stone','Soft grey text','#A39E93']];
@@ -262,7 +268,7 @@ async function saveChartEdit(m){if(!can('garments'))return toast('You do not hav
   else if(m.kind==='tab'){d[m.lang==='ar'?'chartTabAr':'chartTab']=m.text}
   else{d[m.lang==='ar'?'subtitleAr':'subtitle']=m.text}
   const ref=db.collection('garments').doc(m.gid);
-  await ref.set({...d,chart:ch,builtin:g.builtin||FV.delete(),updatedAt:FV.serverTimestamp(),updatedBy:me.username},{merge:true});
+  await ref.set({...d,chart:{...ch,rows:rowsOut(ch.rows)},builtin:g.builtin||FV.delete(),updatedAt:FV.serverTimestamp(),updatedBy:me.username},{merge:true});
   const sv=$('#ssave');if(sv)sv.disabled=true;toast('Changes saved')}catch(x){fail(x)}}
 views.staff=()=>`<div class="bar"><h2>Team</h2><button class="btn" data-a="snew">+ Add team member</button></div>`+
  stf.map(u=>`<div class="card"><div class="row"><b>${esc(u.username)}</b><span class="tag">${esc(u.role)}</span>${u.active===false?'<span class="tag cancelled">disabled</span>':''}${u.id===me.id?'<span class="mu">(you)</span>':''}</div>`+
@@ -322,7 +328,7 @@ const gDraw=()=>{$('#gchart').innerHTML=`<div style="overflow-x:auto"><table sty
  <div class="act"><button type="button" class="btn g s" data-a="gaddrow">+ Add size row</button><button type="button" class="btn g s" data-a="gaddcolm">+ Add column</button></div>`};
 function gform(g){
  const ch=g.chart||{cols:DEF_CHART_COLS,rows:['XS','S','M','L','XL','XXL'].map(x=>[x,'','','',''])};
- gc={cols:ch.cols.map(c=>({en:c.en||'',ar:c.ar||''})),rows:(ch.rows||[]).map(r=>r.slice())};
+ gc={cols:ch.cols.map(c=>({en:c.en||'',ar:c.ar||''})),rows:rowsIn(ch.rows).map(r=>r.slice())};
  const nv=v=>v==null?'':v;
  modal(`<h3>${g.id?'Edit':'New'} garment</h3><form id="gf">
  <div class="g2"><label>Name (English)<input name="name" required value="${esc(g.name)}" placeholder="Regular Fit Hoodie"></label><label>Name (Arabic)<input name="nameAr" dir="rtl" value="${esc(g.nameAr)}"></label>
@@ -350,7 +356,7 @@ function gform(g){
    const d={name:E.name.value.trim(),nameAr:E.nameAr.value.trim(),short:E.short.value.trim()||E.name.value.trim(),price:+E.price.value||0,order:+E.order.value||0,visible:E.visible.checked,
     chartTab:E.chartTab.value.trim(),chartTabAr:E.chartTabAr.value.trim(),subtitle:E.subtitle.value.trim(),subtitleAr:E.subtitleAr.value.trim(),
     sizeAdj:num(E.sizeAdj.value),printSize:num(E.printSize.value),printY:num(E.printY.value),
-    chart:{cols:gc.cols,rows:gc.rows},updatedAt:FV.serverTimestamp(),updatedBy:me.username};
+    chart:{cols:gc.cols,rows:rowsOut(gc.rows)},updatedAt:FV.serverTimestamp(),updatedBy:me.username};
    const file=E.file.files[0],link=E.url.value.trim();let chunks=null,wipe=false;
    if(file){if(!/\.glb$/i.test(file.name))throw Error('Please choose a .glb file.');if(file.size>4*1024*1024)throw Error('That file is over 4 MB. Reduce the model (fewer triangles) or host it and paste a link instead.');
     const buf=await file.arrayBuffer();checkGLB(buf);const b64=toB64(buf);chunks=[];for(let i=0;i<b64.length;i+=700000)chunks.push(b64.slice(i,i+700000));
@@ -360,7 +366,7 @@ function gform(g){
    else if(!g.id)throw Error('Please choose a .glb 3D model file for this garment.');
    if(!('builtin' in d)&&g.builtin)d.builtin=g.builtin;
    const ref=db.collection('garments').doc(id),bt=db.batch();
-   if(!grs.length)DEF_GARMENTS.forEach(x=>{if(x.id!==id)bt.set(db.collection('garments').doc(x.id),x)});
+   if(!grs.length)DEF_GARMENTS.forEach(x=>{if(x.id!==id)bt.set(db.collection('garments').doc(x.id),gOut(x))});
    if(wipe)(await ref.collection('chunks').get()).docs.forEach(x=>bt.delete(x.ref));
    if(chunks)chunks.forEach((c,n)=>bt.set(ref.collection('chunks').doc('c'+String(n).padStart(3,'0')),{n,b64:c}));
    bt.set(ref,d,{merge:true});await bt.commit();closeM();toast('Garment saved')}
